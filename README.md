@@ -8,20 +8,70 @@
 标注试题中转站/
 ├─ index.html                            入口页（链接列表 + 管理功能）
 ├─ README.md                             本说明
+├─ tools/
+│  └─ split-frames.cjs                   把内联的单文件帧数据拆成 manifest + 逐帧文件
 └─ tests/                                每个试题一个独立目录
    ├─ 3d-box-annotation/                 3D 边界框标注 · 纯点云
    │  ├─ index.html                      页面入口，所有引用都是 ./ 相对路径
    │  ├─ vendor/                         three.min.js / OrbitControls / TransformControls
    │  ├─ js/                             app.js
-   │  ├─ data/                           frames_data.js、sample.pcd
+   │  ├─ data/                           frames/（按帧拆开的数据）、sample.pcd
    │  └─ docs/                           README、标注指南
    └─ 3d-pointcloud-segmentation/        点云分割 · 8 帧裁剪
       ├─ index.html
       ├─ vendor/                         three.min.js / OrbitControls
       ├─ js/                             app.js
-      ├─ data/                           frames_data_cut100.js、ground_truth.js、sample.pcd
+      ├─ data/                           frames/（按帧拆开的数据）、ground_truth.js、sample.pcd
       └─ docs/                           README、标注指南
 ```
+
+## 数据是按帧加载的
+
+两个试题页的点云数据都不再是一个几十 MB 的单文件，而是拆成「清单 + 每帧一个文件」：
+
+```
+data/frames/
+├─ manifest.js      只含帧数、帧名和每帧脚本地址，几百字节
+├─ f00.js           第 1 帧（完整 PCD 的 base64）
+├─ f01.js
+└─ ...
+```
+
+页面打开时只加载 `manifest.js` 和第 1 帧，点云立刻出来；其余帧在后台顺序下载、解析，同时把已解析帧的 base64 字符串释放掉。加载期间顶部帧数显示 `1/8`、页脚提示「正在加载帧 N/8」，可以先用已到的帧标注，补齐后再自由切换。
+
+三个注意点：
+
+- 帧文件必须和 `index.html` 保持相对位置，manifest 里的脚本地址是相对页面写的（`./data/frames/f00.js`）。
+- 后台补齐是「顺序」的，先来先解析，避免同时解码多帧把主线程卡住。
+- 只加载 `manifest.js` 而不给逐帧文件，会停在「未加载点云」。
+
+### 重新拆分数据
+
+拿到旧格式（`window.PCD_FRAMES = [{ name, base64 }, ...]`）的数据文件时，用 Node 跑一次：
+
+```bash
+node tools/split-frames.cjs <源数据.js> <输出目录> [脚本地址前缀]
+```
+
+例如：
+
+```bash
+node tools/split-frames.cjs tests/3d-box-annotation/data/frames_data.js tests/3d-box-annotation/data/frames ./data/frames/
+```
+
+会生成 `manifest.js` + `f00.js…fNN.js`。然后把 `index.html` 里的
+
+```html
+<script src="./data/frames_data.js"></script>
+```
+
+换成
+
+```html
+<script src="./data/frames/manifest.js"></script>
+```
+
+`js/app.js` 里只要 `loadBuiltinFrames` 支持按帧懒加载（两个工具已改好），就会自动走「先第 1 帧、后台补齐」的路径；如果数据是整份内联的老格式，仍回落到一次性加载。
 
 ## 入口页怎么用
 
@@ -38,8 +88,8 @@
 
 ## 注意
 
-- 这两个页面用的是普通 `<script>` 标签加载，没有模块加载或 `fetch`，所以 `file://` 双击打开可以正常工作。
-- `data/` 下是体量较大的点云数据（合计约 107 MB），首次打开会读几秒，属正常。
+- 这两个页面用的是普通 `<script>` 标签加载，没有模块加载或 `fetch`，所以 `file://` 双击打开可以正常工作。按帧懒加载也是往 `<head>` 里插 `<script>`，同样适用于双击打开。
+- 用 `file://` 直接打开时，浏览器的脚本加载是同步阻塞的，首帧会稍慢一点；走 http（本地或 Pages）时首帧更快。
 - 页面只能用相对路径引用同目录下的资源；如果整体搬走，请连同所在目录一起搬，不要只挪 `index.html`。
 
 ## 在线访问

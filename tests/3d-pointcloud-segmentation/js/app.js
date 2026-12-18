@@ -230,6 +230,10 @@
 
   /** frames: [{ name, task_id, index, positions, object }] */
   let frames = [];
+  /** 内置数据的计划总帧数：按帧懒加载时由 manifest 先给出，用于显示 1/8 这类总数 */
+  let framesTotal = 0;
+  /** 装载批次号：换数据源时递增，让上一次的后台预加载自行退出 */
+  let framesLoadToken = 0;
   let currentFrameIndex = 0;
 
   let scene,
@@ -2461,7 +2465,7 @@
   let frameBarRenderedCount = -1;
 
   function refreshUI() {
-    const total = frames.length;
+    const total = framesTotal || frames.length;
     const cur = currentFrameIndex + 1;
     if ($("chipFrames"))
       $("chipFrames").textContent = total ? cur + "/" + total : "0/0";
@@ -2561,10 +2565,22 @@
           ovPts.toLocaleString() +
           " 点 · 当前帧 " +
           (curFrame ? curFrame.name : "-");
+      } else if (!total) {
+        $("footHint").textContent = "就绪 · 打开内置点云";
+      } else if (frames.length < total) {
+        // 按帧懒加载：其余帧还在后台下载解析，先让用户用已到的帧
+        $("footHint").textContent =
+          "正在加载帧 " +
+          frames.length +
+          "/" +
+          total +
+          " · 可先用第 " +
+          (currentFrameIndex + 1) +
+          " 帧标注 · 当前帧 " +
+          (curFrame ? curFrame.name : "-");
       } else {
-        $("footHint").textContent = total
-          ? "浏览器 · 左键旋转 / 右键平移 / 滚轮缩放 · 当前帧 " + curFrame.name
-          : "就绪 · 打开内置点云";
+        $("footHint").textContent =
+          "浏览器 · 左键旋转 / 右键平移 / 滚轮缩放 · 当前帧 " + curFrame.name;
       }
     }
     if ($("footCount")) $("footCount").textContent = String(total);
@@ -6994,11 +7010,131 @@
     return true;
   }
 
-  /** 内置 frames_data.js → window.PCD_FRAMES */
-  function loadBuiltinFrames() {
+  /* ===== 内置帧数据：清单 + 按帧懒加载 ===== */
+  const frameScriptPromises = Object.create(null);
+
+  /** 注入一帧的数据脚本，同一地址只加载一次；失败时清掉缓存以便重试 */
+  function loadFrameScript(src) {
+    if (!frameScriptPromises[src]) {
+      frameScriptPromises[src] = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.async = true;
+        s.onload = () => resolve(true);
+        s.onerror = () => reject(new Error("加载失败 " + src));
+        document.head.appendChild(s);
+      });
+      frameScriptPromises[src].catch(() => {
+        delete frameScriptPromises[src];
+      });
+    }
+    return frameScriptPromises[src];
+  }
+
+  /** 重新装数据前清空点云、叠帧选择与分割记录（与 loadFromEntries 的开头保持一致） */
+  function resetForFrameLoad() {
+    setLoading(true);
+    frames.forEach((f) => {
+      if (f.object) {
+        pointCloudGroup.remove(f.object);
+        f.object.geometry.dispose();
+        f.object.material.dispose();
+      }
+    });
+    frames = [];
+    clearPointCloudGroup();
+    overlapSelection.clear();
+    overlapEnabled = false;
+    segmentList = [];
+    segSeq = 0;
+    activeSegmentId = null;
+    segPointSet = new Set();
+    resetUndo(); // 旧快照的点下标已失效
+    if (freehand) cancelFreehand();
+    polyDraft = [];
+    polyLastClick = null;
+  }
+
+  /** 取第 i 帧：没下载就先下载，再解析成几何体。成功返回 true */
+  async function loadFrameAt(i, list) {
+    const entry = list[i];
+    if (!entry) return false;
+    if (frames[i] && frames[i].object) return true;
+    if (!entry.base64 && !entry.arrayBuffer && entry.__src)
+      await loadFrameScript(entry.__src);
+    const positions = parseFrameEntry(entry);
+    const obj = makeCloudObject(positions);
+    obj.visible = false;
+    pointCloudGroup.add(obj);
+    frames.push({
+      name: entry.name,
+      task_id: localTaskBase + i,
+      index: i,
+      positions,
+      object: obj,
+    });
+    // 已解析成几何体，把几十 MB 的 base64 字符串还回去
+    entry.base64 = null;
+    entry.arrayBuffer = null;
+    return true;
+  }
+
+  /** 更新帧数相关界面（本页 footHint 由 refreshUI 统一维护，这里只管帧数胶囊） */
+  function setFrameProgress(done) {
+    if ($("chipFile")) $("chipFile").textContent = frames.length + " 帧";
+    refreshUI();
+  }
+
+  /**
+   * 内置帧数据。manifest 里每帧带 __src 时按帧懒加载：先加载第 1 帧出画面，
+   * 其余帧在后台顺序补齐；旧的内联单文件（整份 base64）仍走 loadFromEntries。
+   */
+  async function loadBuiltinFrames() {
     const list = window.PCD_FRAMES;
     if (!Array.isArray(list) || !list.length) return Promise.resolve(false);
-    return loadFromEntries(list);
+    if (!list.some((e) => e && e.__src)) return loadFromEntries(list);
+
+    framesTotal = window.PCD_FRAME_TOTAL || list.length;
+    const token = ++framesLoadToken;
+    resetForFrameLoad();
+
+    let ok = false;
+    try {
+      ok = await loadFrameAt(0, list);
+    } catch (err) {
+      toast("解析失败 " + list[0].name + "：" + err.message, 3200);
+    }
+    setLoading(false);
+    if (token !== framesLoadToken) return false;
+    if (!ok || !frames.length) {
+      toast("未加载点云");
+      return false;
+    }
+    showFrame(0);
+    fitView();
+    setFrameProgress(1);
+
+    // 其余帧后台补齐，不阻塞首屏
+    (async () => {
+      for (let i = 1; i < list.length; i++) {
+        if (token !== framesLoadToken) return;
+        await new Promise((r) => setTimeout(r, i === 1 ? 80 : 200));
+        if (token !== framesLoadToken) return;
+        try {
+          if (!(await loadFrameAt(i, list))) break;
+        } catch (err) {
+          toast("解析失败 " + list[i].name + "：" + err.message, 3200);
+          break;
+        }
+        if (token !== framesLoadToken) return;
+        setFrameProgress(frames.length);
+      }
+      if (token === framesLoadToken && frames.length === list.length) {
+        setFrameProgress(list.length);
+        toast("已加载 " + frames.length + " 帧");
+      }
+    })();
+    return true;
   }
 
   async function loadFiles(fileList) {
