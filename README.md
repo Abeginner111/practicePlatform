@@ -6,6 +6,7 @@
 
 ```
 标注试题中转站/
+├─ index.html                            跳转页（GitHub Pages 根路径用，自动跳到入口页）
 ├─ 标注试题中转站.html                    入口页（链接列表 + 管理功能）
 ├─ README.md                             本说明
 └─ tests/                                每个试题一个独立目录
@@ -41,3 +42,11 @@
 - 这两个页面用的是普通 `<script>` 标签加载，没有模块加载或 `fetch`，所以 `file://` 双击打开可以正常工作。
 - `data/` 下是体量较大的点云数据（合计约 107 MB），首次打开会读几秒，属正常。
 - 页面只能用相对路径引用同目录下的资源；如果整体搬走，请连同所在目录一起搬，不要只挪 `index.html`。
+
+## 在线访问
+
+GitHub Pages：https://abeginner111.github.io/practicePlatform/
+
+仓库：https://github.com/Abeginner111/practicePlatform （源仓库另有一份在 Gitee）
+
+根目录的 `index.html` 只是跳转页，把 Pages 根路径转到 `标注试题中转站.html`；`.nojekyll` 用来跳过 Jekyll 处理，保证 `tests/` 等目录原样发布。
