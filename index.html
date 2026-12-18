@@ -216,7 +216,7 @@
     <section class="left">
       <h1>把标注试题<br>收在一处</h1>
       <p class="lede">
-        两个内置试题页就在 <b>tests/</b> 下，各自独立成目录。点条目即在新标签页打开，
+        内置试题页就在 <b>tests/</b> 下，各自独立成目录。点条目即在新标签页打开，
         本页只做跳转，不保存题目内容。点右上角<b>「管理」</b>可以继续加地址，
         改动只存在这台电脑的浏览器里。
       </p>
@@ -253,9 +253,20 @@
 
   /* ===== 配置：默认入口 ===== */
   var KEY = 'relay.sites.v3';
+  /* 记录「哪些默认地址已经补发过」，这样新增默认项时老的本机列表能补上，
+     而用户手动删掉的默认项不会被重新塞回来 */
+  var SEED_KEY = 'relay.sites.seeded';
   var DEFAULTS = [
     { name: '3D 边界框标注 · 纯点云', url: 'tests/3d-box-annotation/index.html' },
-    { name: '点云分割 · 8 帧裁剪', url: 'tests/3d-pointcloud-segmentation/index.html' }
+    { name: '点云分割 · 8 帧裁剪', url: 'tests/3d-pointcloud-segmentation/index.html' },
+    { name: '乡村道路分割 · 多边形试标', url: 'tests/rural-road-segmentation/index.html' }
+  ];
+  var justSeeded = 0;
+  /* 早前版本就内置过的地址：老用户一律视为「已发过」，不往回补，
+     只有之后新增的默认入口才会补一次 */
+  var LEGACY_URLS = [
+    'tests/3d-box-annotation/index.html',
+    'tests/3d-pointcloud-segmentation/index.html'
   ];
 
   /* ===== 状态 ===== */
@@ -280,14 +291,47 @@
   }
 
   /* ===== 存取 ===== */
+  function seededList() {
+    try {
+      var a = JSON.parse(localStorage.getItem(SEED_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+  function markSeeded() {
+    var out = seededList();
+    DEFAULTS.forEach(function (d) { if (out.indexOf(d.url) < 0) out.push(d.url); });
+    try { localStorage.setItem(SEED_KEY, JSON.stringify(out)); } catch (e) {}
+  }
+  /** 已有本机列表时，把「新增的默认入口」补进去（只补没见过的，不复活删掉的） */
+  function seedNewDefaults(items) {
+    var seen = seededList();
+    var have = {};
+    items.forEach(function (o) { if (o.url) have[o.url] = 1; });
+    var added = 0;
+    DEFAULTS.forEach(function (d) {
+      if (LEGACY_URLS.indexOf(d.url) >= 0) return;
+      if (seen.indexOf(d.url) >= 0 || have[d.url]) return;
+      items.push({ id: uid(), name: d.name, url: d.url });
+      have[d.url] = 1;
+      added += 1;
+    });
+    if (added) {
+      try { localStorage.setItem(KEY, JSON.stringify(items)); } catch (e) {}
+      markSeeded();
+      justSeeded = added;
+    }
+    return items;
+  }
+
   function load() {
     try {
       var raw = localStorage.getItem(KEY);
-      if (!raw) return clone(DEFAULTS);
+      if (!raw) { var fresh = clone(DEFAULTS); markSeeded(); return fresh; }
       var data = JSON.parse(raw);
-      if (!Array.isArray(data)) return clone(DEFAULTS);
-      return data.filter(function (o) { return o && typeof o.name === 'string'; })
+      if (!Array.isArray(data)) { var f2 = clone(DEFAULTS); markSeeded(); return f2; }
+      var items = data.filter(function (o) { return o && typeof o.name === 'string'; })
         .map(function (o) { return { id: o.id || uid(), name: String(o.name), url: String(o.url || '') }; });
+      return seedNewDefaults(items);
     } catch (e) {
       return clone(DEFAULTS);
     }
@@ -534,10 +578,11 @@
   });
 
   document.getElementById('resetBtn').addEventListener('click', function () {
-    if (!window.confirm('恢复为初始的四条入口？当前的名称和地址会被覆盖。')) return;
+    if (!window.confirm('恢复为初始的 ' + DEFAULTS.length + ' 条入口？当前的名称和地址会被覆盖。')) return;
     state.items = clone(DEFAULTS);
     state.editing = null;
     save();
+    markSeeded();
     render();
     toast('已恢复初始条目');
   });
@@ -545,6 +590,7 @@
   /* ===== 启动 ===== */
   state.items = load();
   render();
+  if (justSeeded) toast('已补上 ' + justSeeded + ' 条新入口');
 })();
 </script>
 </body>

@@ -23,6 +23,8 @@
       ├─ js/                             app.js
       ├─ data/                           frames/（按帧拆开的数据）、ground_truth.js、sample.pcd
       └─ docs/                           README、标注指南
+   └─ rural-road-segmentation/           乡村道路分割 · 多边形试标
+      └─ index.html                      单文件自包含（15 张样本图内联为 data URI，无需服务器）
 ```
 
 ## 数据是按帧加载的
