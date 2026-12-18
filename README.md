@@ -1,13 +1,12 @@
 # 标注试题中转站
 
-一个只做跳转的入口页，把标注试题的静态页面收在一处。双击 `标注试题中转站.html` 即可打开，不需要起服务器。
+一个只做跳转的入口页，把标注试题的静态页面收在一处。双击 `index.html` 即可打开，不需要起服务器。
 
 ## 目录结构
 
 ```
 标注试题中转站/
-├─ index.html                            跳转页（GitHub Pages 根路径用，自动跳到入口页）
-├─ 标注试题中转站.html                    入口页（链接列表 + 管理功能）
+├─ index.html                            入口页（链接列表 + 管理功能）
 ├─ README.md                             本说明
 └─ tests/                                每个试题一个独立目录
    ├─ 3d-box-annotation/                 3D 边界框标注 · 纯点云
@@ -49,4 +48,4 @@ GitHub Pages：https://abeginner111.github.io/practicePlatform/
 
 仓库：https://github.com/Abeginner111/practicePlatform （源仓库另有一份在 Gitee）
 
-根目录的 `index.html` 只是跳转页，把 Pages 根路径转到 `标注试题中转站.html`；`.nojekyll` 用来跳过 Jekyll 处理，保证 `tests/` 等目录原样发布。
+根目录的 `index.html` 就是入口页，Pages 直接以仓库根目录发布；`.nojekyll` 用来跳过 Jekyll 处理，保证 `tests/` 等目录原样发布。
