@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>标注试题中转站</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230f151b'/%3E%3Cpath d='M8 22V10l8 12V10' fill='none' stroke='%23d8a94a' stroke-width='2.4' stroke-linecap='square'/%3E%3Ccircle cx='24' cy='16' r='2.6' fill='%235f9c93'/%3E%3C/svg%3E">
+<style>
+  /* ===== 基础 ===== */
+  :root{
+    --bg:#0f151b;
+    --bg-deep:#0b1015;
+    --line:#243141;
+    --line-soft:#1b262f;
+    --ink:#e7ebe9;
+    --ink-dim:#8a97a3;
+    --ink-mute:#62707d;
+    --brass:#d8a94a;
+    --teal:#5f9c93;
+    --mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+    --serif:"Source Han Serif SC","Noto Serif SC","Songti SC",STSong,"SimSun",serif;
+    --sans:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:15px;
+    line-height:1.65;
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* 装饰层：细网格 + 一处极淡的边缘光，独立于正文，不参与布局 */
+  .veil{
+    position:fixed; inset:0; z-index:0; pointer-events:none; aria-hidden:true;
+    background:
+      radial-gradient(880px 460px at 82% -14%, rgba(216,169,74,.11), transparent 62%),
+      repeating-linear-gradient(90deg, rgba(255,255,255,.026) 0 1px, transparent 1px 92px);
+  }
+  .frame{
+    position:relative; z-index:1; max-width:1160px; margin:0 auto;
+    padding:0 20px 56px; min-height:100vh;
+    display:flex; flex-direction:column;
+  }
+  @media (min-width:768px){ .frame{padding:0 44px 56px} }
+
+  /* ===== 顶栏 ===== */
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:18px 0 16px; border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex; align-items:center; gap:10px; min-width:0}
+  .brand svg{flex:0 0 auto}
+  .brand .nm{font-size:14px; letter-spacing:.06em}
+  .brand .sub{
+    font-family:var(--mono); font-size:11px; color:var(--ink-mute);
+    letter-spacing:.14em; padding-left:10px; border-left:1px solid var(--line);
+    white-space:nowrap;
+  }
+  @media (max-width:520px){ .brand .sub{display:none} }
+  .topbar .right{display:flex; align-items:center; gap:12px; flex:0 0 auto}
+
+  /* ===== 按钮 ===== */
+  .btn{
+    font-family:var(--sans); font-size:12.5px; line-height:1;
+    padding:8px 13px; min-height:34px;
+    background:transparent; color:var(--ink-dim);
+    border:1px solid var(--line); border-radius:2px;
+    cursor:pointer; transition:color .16s, border-color .16s, background .16s;
+  }
+  .btn:hover{color:var(--ink); border-color:#3b4c5e; background:rgba(255,255,255,.03)}
+  .btn:focus-visible{outline:2px solid var(--brass); outline-offset:2px}
+  .btn.primary{background:var(--brass); border-color:var(--brass); color:#1a1408; font-weight:600}
+  .btn.primary:hover{background:#e3b859; border-color:#e3b859; color:#1a1408}
+  .btn.danger:hover{color:#e08169; border-color:#6b3a2f; background:rgba(224,129,105,.06)}
+
+  /* ===== 主体：左说明 / 右索引 ===== */
+  .layout{display:grid; gap:34px; margin-top:clamp(32px,6vw,64px); flex:1 0 auto}
+  @media (min-width:900px){
+    .layout{
+      grid-template-columns:minmax(250px,.86fr) minmax(0,1.34fr);
+      gap:72px; align-items:start; align-content:center;
+    }
+    .left{position:sticky; top:40px}
+  }
+  h1{
+    font-family:var(--serif); font-weight:600;
+    font-size:clamp(34px,7vw,56px); line-height:1.08;
+    letter-spacing:-.005em; margin:0 0 20px;
+  }
+  .lede{color:var(--ink-dim); margin:0; max-width:36ch; font-size:15px}
+  .lede b{color:var(--ink); font-weight:500}
+  .status{
+    margin-top:26px; padding-top:14px; border-top:1px solid var(--line-soft);
+    font-family:var(--mono); font-size:12px; color:var(--ink-mute);
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+  }
+  .status .dot{width:6px; height:6px; background:var(--teal); border-radius:50%; flex:0 0 auto}
+  .status .sep{width:1px; height:11px; background:var(--line); flex:0 0 auto}
+
+  /* ===== 索引列表 ===== */
+  .board{list-style:none; margin:0; padding:0; border-top:1px solid var(--line)}
+  .row{border-bottom:1px solid var(--line-soft); position:relative}
+  .row-hit{
+    display:flex; align-items:baseline; gap:14px;
+    padding:18px 10px 18px 0; min-height:64px;
+    color:inherit; text-decoration:none;
+    transition:background .18s, padding-left .18s, box-shadow .18s;
+  }
+  .row-hit:hover{background:rgba(255,255,255,.035); padding-left:12px; box-shadow:inset 2px 0 0 var(--brass)}
+  .row-hit:focus-visible{outline:2px solid var(--brass); outline-offset:-2px}
+  .idx{
+    font-family:var(--mono); font-size:12px; color:var(--ink-mute);
+    font-variant-numeric:tabular-nums; flex:0 0 auto; padding-top:2px;
+  }
+  .txt{display:flex; flex-direction:column; gap:3px; min-width:0; flex:1 1 auto}
+  .nm{font-size:17px; line-height:1.4; letter-spacing:.005em; word-break:break-word}
+  .u{
+    font-family:var(--mono); font-size:12px; color:var(--ink-mute);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
+  }
+  .tag{
+    font-family:var(--mono); font-size:11px; color:var(--ink-mute);
+    border:1px solid var(--line); border-radius:2px; padding:2px 7px;
+    flex:0 0 auto; transition:color .18s, border-color .18s;
+  }
+  .row-hit:hover .tag{color:var(--brass); border-color:rgba(216,169,74,.48)}
+  @media (max-width:540px){ .tag{display:none} .row-hit{gap:11px} .nm{font-size:16px} }
+
+  /* 管理态工具条 */
+  .row-tools{display:none; gap:8px; padding:0 0 16px 46px; flex-wrap:wrap}
+  body.manage .row-tools{display:flex}
+  body.manage .row-hit:hover{background:transparent; padding-left:0; box-shadow:none}
+  body.manage .row-hit{cursor:default}
+
+  /* 编辑表单 */
+  .edit{padding:16px 0 20px}
+  .fld{display:block; margin:0 0 12px}
+  .fld > span{
+    display:block; font-family:var(--mono); font-size:11.5px;
+    color:var(--ink-mute); margin-bottom:6px; letter-spacing:.04em;
+  }
+  .fld input{
+    width:100%; font-family:var(--mono); font-size:16px; line-height:1.4;
+    padding:10px 12px; color:var(--ink); background:var(--bg-deep);
+    border:1px solid var(--line); border-radius:2px;
+  }
+  .fld input::placeholder{color:#4c5a67}
+  .fld input:focus{outline:none; border-color:var(--brass); box-shadow:0 0 0 2px rgba(216,169,74,.18)}
+  .acts{display:flex; gap:8px; margin-top:4px}
+
+  /* 管理栏 / 空态 / 页脚 */
+  .manage-bar{display:none; gap:9px; align-items:center; padding-top:18px; flex-wrap:wrap}
+  body.manage .manage-bar{display:flex}
+  .manage-bar .hint{font-size:12.5px; color:var(--ink-mute); margin-left:auto}
+
+  .empty{
+    border:1px dashed var(--line); border-radius:2px;
+    padding:34px 20px; text-align:center; color:var(--ink-dim); font-size:14px;
+  }
+  .empty .big{display:block; font-family:var(--serif); font-size:19px; color:var(--ink); margin-bottom:6px}
+
+  .foot{
+    margin-top:auto; padding-top:16px; border-top:1px solid var(--line);
+    display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap;
+    font-size:12.5px; color:var(--ink-mute);
+  }
+  @media (max-width:899px){ .foot{margin-top:clamp(36px,6vw,56px)} }
+  .foot span{max-width:56ch}
+
+  /* ===== 提示条 ===== */
+  .toast{
+    position:fixed; left:50%; bottom:26px; z-index:60;
+    transform:translate(-50%,14px); opacity:0; pointer-events:none;
+    background:#1b2733; border:1px solid var(--line); border-left:2px solid var(--brass);
+    color:var(--ink); font-size:13px; padding:10px 15px; border-radius:2px;
+    max-width:calc(100vw - 36px);
+    transition:opacity .2s ease, transform .2s ease;
+    box-shadow:0 12px 30px rgba(0,0,0,.4);
+  }
+  .toast.on{opacity:1; transform:translate(-50%,0)}
+
+  @media (prefers-reduced-motion:reduce){
+    *{transition:none !important; animation:none !important}
+  }
+</style>
+</head>
+<body>
+<div class="veil" aria-hidden="true"></div>
+
+<div class="frame">
+  <!-- ===== 顶栏 ===== -->
+  <header class="topbar">
+    <div class="brand">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M4 17V7l8 10V7" stroke="#d8a94a" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+        <circle cx="18" cy="12" r="2" fill="#5f9c93"/>
+        <path d="M12.6 12H16" stroke="#5f9c93" stroke-width="1.4"/>
+      </svg>
+      <span class="nm">标注试题中转站</span>
+      <span class="sub">RELAY / INDEX</span>
+    </div>
+    <div class="right">
+      <span class="status" style="margin:0;padding:0;border:0">
+        <span class="dot"></span><span id="miniCount">—</span>
+      </span>
+      <button type="button" class="btn" id="manageBtn">管理</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- ===== 左：说明 ===== -->
+    <section class="left">
+      <h1>把标注试题<br>收在一处</h1>
+      <p class="lede">
+        两个内置试题页就在 <b>tests/</b> 下，各自独立成目录。点条目即在新标签页打开，
+        本页只做跳转，不保存题目内容。点右上角<b>「管理」</b>可以继续加地址，
+        改动只存在这台电脑的浏览器里。
+      </p>
+      <div class="status">
+        <span id="statTotal">00 个入口</span>
+        <span class="sep"></span>
+        <span id="statReady">00 个已填地址</span>
+      </div>
+    </section>
+
+    <!-- ===== 右：入口索引 ===== -->
+    <section class="right-col">
+      <ol class="board" id="board"></ol>
+      <div class="manage-bar">
+        <button type="button" class="btn primary" id="addBtn">新增入口</button>
+        <button type="button" class="btn" id="resetBtn">恢复默认</button>
+        <span class="hint">改完自动保存</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== 页脚 ===== -->
+  <footer class="foot">
+    <span>试题内容仍存放在各自页面里；本页仅记录入口名称与地址。</span>
+    <span id="footMeta">本地保存 · 无网络请求</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ===== 配置：默认入口 ===== */
+  var KEY = 'relay.sites.v3';
+  var DEFAULTS = [
+    { name: '3D 边界框标注 · 纯点云', url: 'tests/3d-box-annotation/index.html' },
+    { name: '点云分割 · 8 帧裁剪', url: 'tests/3d-pointcloud-segmentation/index.html' }
+  ];
+
+  /* ===== 状态 ===== */
+  var state = { items: [], manage: false, editing: null };
+
+  var board = document.getElementById('board');
+  var toastEl = document.getElementById('toast');
+  var manageBtn = document.getElementById('manageBtn');
+
+  function uid() {
+    return 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function clone(arr) {
+    return arr.map(function (o) { return { id: uid(), name: o.name, url: o.url }; });
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* ===== 存取 ===== */
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return clone(DEFAULTS);
+      var data = JSON.parse(raw);
+      if (!Array.isArray(data)) return clone(DEFAULTS);
+      return data.filter(function (o) { return o && typeof o.name === 'string'; })
+        .map(function (o) { return { id: o.id || uid(), name: String(o.name), url: String(o.url || '') }; });
+    } catch (e) {
+      return clone(DEFAULTS);
+    }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state.items)); }
+    catch (e) { toast('浏览器不允许本地保存，本次改动刷新后会丢失'); }
+  }
+
+  /* ===== 提示 ===== */
+  var toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('on'); }, 2400);
+  }
+
+  /* ===== 展示用地址 ===== */
+  function prettyUrl(u) {
+    if (!u) return '';
+    try {
+      var p = new URL(u);
+      var tail = (p.pathname || '/') + p.search;
+      return p.host + tail;
+    } catch (e) { return u; }
+  }
+  function normalizeUrl(v) {
+    var s = String(v || '').trim();
+    if (!s) return '';
+    if (/^(https?:\/\/|file:\/\/|\.{0,2}\/)/i.test(s)) return s;
+    if (/^www\./i.test(s)) return 'https://' + s;
+    if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(s)) return 'https://' + s;
+    return s;
+  }
+
+  /* ===== 渲染 ===== */
+  function render() {
+    document.body.classList.toggle('manage', state.manage);
+    manageBtn.textContent = state.manage ? '完成' : '管理';
+
+    var ready = state.items.filter(function (o) { return o.url; }).length;
+    document.getElementById('statTotal').textContent = pad2(state.items.length) + ' 个入口';
+    document.getElementById('statReady').textContent = pad2(ready) + ' 个已填地址';
+    document.getElementById('miniCount').textContent = pad2(state.items.length) + ' / ' + pad2(ready);
+    document.getElementById('footMeta').textContent =
+      state.manage ? '编辑中 · 改动自动保存到本机' : '本地保存 · 无网络请求';
+
+    if (!state.items.length) {
+      board.innerHTML =
+        '<li><div class="empty"><span class="big">还没有任何入口</span>' +
+        '点下面的「新增入口」填第一条试题页地址</div></li>';
+      return;
+    }
+
+    var html = '';
+    state.items.forEach(function (item, i) {
+      if (state.editing === item.id) {
+        html += '' +
+          '<li class="row row-edit" data-id="' + esc(item.id) + '">' +
+            '<div class="edit">' +
+              '<label class="fld"><span>名称</span>' +
+                '<input type="text" data-f="name" value="' + esc(item.name) + '" maxlength="60" placeholder="例如：图像框标注 · 入门测试">' +
+              '</label>' +
+              '<label class="fld"><span>试题页地址</span>' +
+                '<input type="text" data-f="url" value="' + esc(item.url) + '" placeholder="https://... 或相对路径 ./quiz-01.html">' +
+              '</label>' +
+              '<div class="acts">' +
+                '<button type="button" class="btn primary" data-act="save">保存</button>' +
+                '<button type="button" class="btn" data-act="cancel">取消</button>' +
+              '</div>' +
+            '</div>' +
+          '</li>';
+        return;
+      }
+
+      var hasUrl = !!item.url;
+      html += '' +
+        '<li class="row" data-id="' + esc(item.id) + '">' +
+          '<a class="row-hit" href="' + (hasUrl ? esc(item.url) : '#') + '"' +
+            (hasUrl ? ' target="_blank" rel="noopener noreferrer"' : '') +
+            ' data-act="open">' +
+            '<span class="idx">' + pad2(i + 1) + '</span>' +
+            '<span class="txt">' +
+              '<span class="nm">' + esc(item.name) + '</span>' +
+              '<span class="u">' + (hasUrl ? esc(prettyUrl(item.url)) : '未填地址 · 点击填写') + '</span>' +
+            '</span>' +
+            '<span class="tag">' + (hasUrl ? '打开' : '待填') + '</span>' +
+          '</a>' +
+          '<div class="row-tools">' +
+            '<button type="button" class="btn" data-act="edit">编辑</button>' +
+            '<button type="button" class="btn" data-act="copy">复制地址</button>' +
+            '<button type="button" class="btn danger" data-act="del">删除</button>' +
+          '</div>' +
+        '</li>';
+    });
+    board.innerHTML = html;
+
+    if (state.editing) {
+      var input = board.querySelector('.row-edit input[data-f="name"]');
+      if (input) { input.focus(); input.select(); }
+    }
+  }
+
+  function findItem(id) {
+    for (var i = 0; i < state.items.length; i++) {
+      if (state.items[i].id === id) return { item: state.items[i], index: i };
+    }
+    return null;
+  }
+
+  function startEdit(id) {
+    state.editing = id;
+    render();
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () {
+        toast('地址已复制');
+      }, function () { legacyCopy(text); });
+      return;
+    }
+    legacyCopy(text);
+  }
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    toast(ok ? '地址已复制' : '复制失败，请手动选中地址');
+  }
+
+  /* ===== 事件 ===== */
+  board.addEventListener('click', function (e) {
+    var actEl = e.target.closest('[data-act]');
+    if (!actEl) return;
+    var act = actEl.getAttribute('data-act');
+    var row = actEl.closest('.row');
+    var id = row && row.getAttribute('data-id');
+    var found = id ? findItem(id) : null;
+
+    if (act === 'open') {
+      if (!found) return;
+      if (!found.item.url) {
+        e.preventDefault();
+        startEdit(id);
+        toast('这条还没有地址，填好后就能跳转');
+        return;
+      }
+      if (state.manage) {
+        e.preventDefault();
+        startEdit(id);
+      }
+      return;
+    }
+
+    if (act === 'edit') {
+      e.preventDefault();
+      if (found) startEdit(id);
+      return;
+    }
+
+    if (act === 'copy') {
+      e.preventDefault();
+      if (!found) return;
+      if (!found.item.url) { startEdit(id); toast('这条还没有地址'); return; }
+      copyText(found.item.url);
+      return;
+    }
+
+    if (act === 'del') {
+      e.preventDefault();
+      if (!found) return;
+      if (!window.confirm('删除「' + found.item.name + '」这个入口？')) return;
+      state.items.splice(found.index, 1);
+      save();
+      render();
+      toast('已删除，可用「恢复默认」找回初始条目');
+      return;
+    }
+
+    if (act === 'save') {
+      e.preventDefault();
+      if (!found) return;
+      var nameIn = row.querySelector('input[data-f="name"]');
+      var urlIn = row.querySelector('input[data-f="url"]');
+      var name = (nameIn.value || '').trim();
+      var url = normalizeUrl(urlIn.value);
+      if (!name) { nameIn.focus(); toast('给这个入口起个名字'); return; }
+      found.item.name = name;
+      found.item.url = url;
+      state.editing = null;
+      save();
+      render();
+      toast(url ? '已保存' : '已保存名称，地址仍为空');
+      return;
+    }
+
+    if (act === 'cancel') {
+      e.preventDefault();
+      state.editing = null;
+      render();
+    }
+  });
+
+  board.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && state.editing) {
+      var row = e.target.closest('.row-edit');
+      if (!row) return;
+      if (e.target.getAttribute('data-f') === 'name' || e.target.getAttribute('data-f') === 'url') {
+        e.preventDefault();
+        var btn = row.querySelector('[data-act="save"]');
+        if (btn) btn.click();
+      }
+    }
+    if (e.key === 'Escape' && state.editing) {
+      state.editing = null;
+      render();
+    }
+  });
+
+  manageBtn.addEventListener('click', function () {
+    state.manage = !state.manage;
+    if (!state.manage) state.editing = null;
+    render();
+    toast(state.manage ? '编辑模式：可修改、删除、新增入口' : '已退出编辑模式');
+  });
+
+  document.getElementById('addBtn').addEventListener('click', function () {
+    var item = { id: uid(), name: '新入口', url: '' };
+    state.items.push(item);
+    state.editing = item.id;
+    save();
+    render();
+    var input = board.querySelector('.row-edit input[data-f="name"]');
+    if (input) { input.focus(); input.select(); }
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', function () {
+    if (!window.confirm('恢复为初始的四条入口？当前的名称和地址会被覆盖。')) return;
+    state.items = clone(DEFAULTS);
+    state.editing = null;
+    save();
+    render();
+    toast('已恢复初始条目');
+  });
+
+  /* ===== 启动 ===== */
+  state.items = load();
+  render();
+})();
+</script>
+</body>
+</html>

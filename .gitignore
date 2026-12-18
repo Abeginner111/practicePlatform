@@ -1,0 +1,12 @@
+# 截图与自检产物，不入库
+_shots/
+
+# 系统与编辑器垃圾
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+*.log
+
+# 依赖目录（如有）
+node_modules/
