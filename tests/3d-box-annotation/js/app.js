@@ -7072,7 +7072,7 @@
     if ($("btnFlag")) $("btnFlag").onclick = toggleFlagFrame;
     if ($("btnSkip")) $("btnSkip").onclick = toggleSkipFrame;
 
-    $("btnBack").onclick = () => toast("本地模式：无上级路由");
+    if ($("btnBack")) $("btnBack").onclick = () => toast("本地模式：无上级路由");
     if ($("btnUndo")) $("btnUndo").onclick = undo;
     if ($("btnRedo")) $("btnRedo").onclick = redo;
     updateUndoButtons();

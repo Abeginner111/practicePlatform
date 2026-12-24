@@ -6,7 +6,7 @@
 
 ```
 标注试题中转站/
-├─ index.html                            入口页（链接列表 + 管理功能）
+├─ index.html                            入口页（只读模块卡片）
 ├─ README.md                             本说明
 ├─ tools/
 │  └─ split-frames.cjs                   把内联的单文件帧数据拆成 manifest + 逐帧文件
@@ -77,16 +77,14 @@ node tools/split-frames.cjs tests/3d-box-annotation/data/frames_data.js tests/3d
 
 ## 入口页怎么用
 
-- 点条目在新标签页打开对应试题页。
-- 右上角「管理」：可编辑名称与地址、复制地址、删除、新增入口。
-- 填的地址可以是完整链接（`https://...`），也可以是相对路径（`tests/xxx/index.html`）。
-- 改动只保存在本机浏览器（localStorage），不上传、不联网；换浏览器或清缓存会回到默认两条。
+- 点卡片在新标签页打开对应试题页。
+- 入口条目固定为三条默认试题；老本机浏览器只会自动补上后来新增的默认项，不复活被删条目。
 
 ## 新增一个试题页
 
 1. 在 `tests/` 下新建目录，用英文短横线命名，如 `tests/2d-image-box/`。
 2. 页面命名为 `index.html`，静态资源按 `vendor/`、`js/`、`data/`、`docs/` 分开放，引用写 `./` 相对路径。
-3. 回到入口页点「管理」→「新增入口」，地址填 `tests/2d-image-box/index.html`，保存。
+3. 打开根目录 `index.html`，在脚本顶部的 `DEFAULTS` 数组里加一条 `{ name, url }`，地址填 `tests/2d-image-box/index.html`。
 
 ## 注意
 

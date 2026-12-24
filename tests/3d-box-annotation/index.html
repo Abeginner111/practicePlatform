@@ -208,20 +208,6 @@
       .annotator input::placeholder {
         color: var(--faint);
       }
-      .timer {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        height: 28px;
-        padding: 0 10px;
-        font-family: var(--mono);
-        font-size: 12px;
-        color: var(--text2);
-        border: 1px solid var(--line);
-        border-radius: 7px;
-        background: var(--panel2);
-        font-variant-numeric: tabular-nums;
-      }
       .btn.flag-on {
         color: #fbbf24;
         border-color: rgba(245, 165, 36, 0.45);
@@ -759,72 +745,6 @@
         min-height: 0;
         background: var(--bg);
       }
-      .stage-head {
-        flex: 0 0 auto;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 10px 14px;
-        border-bottom: 1px solid var(--line);
-        background: var(--panel);
-      }
-      .stage-title {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-      }
-      .img-index {
-        width: 34px;
-        height: 34px;
-        border-radius: 9px;
-        display: grid;
-        place-items: center;
-        font-family: var(--mono);
-        font-size: 13px;
-        font-weight: 650;
-        color: var(--accent);
-        background: var(--accent-soft);
-        border: 1px solid var(--accent-line);
-        flex: 0 0 auto;
-      }
-      .stage-title-main h2 {
-        margin: 0;
-        font-size: 13.5px;
-        font-weight: 600;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .chips {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-        margin-top: 3px;
-      }
-      .chip {
-        font-size: 10.5px;
-        color: var(--muted);
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        padding: 1px 8px;
-        background: var(--panel2);
-        font-variant-numeric: tabular-nums;
-      }
-      .chip.ok {
-        color: var(--ok);
-        border-color: rgba(52, 211, 153, 0.35);
-      }
-      .chip.accent {
-        color: var(--accent);
-        border-color: var(--accent-line);
-      }
-      .stage-head-right {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
 
       /* ---- toolbar ---- */
       .toolbar {
@@ -1256,32 +1176,6 @@
         font-size: 11px;
         color: var(--faint);
         font-family: var(--mono);
-      }
-
-      .stage-foot {
-        flex: 0 0 30px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0 14px;
-        border-top: 1px solid var(--line-soft);
-        background: var(--panel);
-        font-size: 11.5px;
-        color: var(--muted);
-      }
-      .foot-metric {
-        margin-left: 14px;
-        font-style: normal;
-      }
-      .foot-metric i {
-        font-style: normal;
-        color: var(--faint);
-        margin-right: 4px;
-      }
-      .foot-metric b {
-        color: var(--text2);
-        font-family: var(--mono);
-        font-weight: 600;
       }
 
       /* 标签列表：覆盖在右侧，不参与主列布局 */
@@ -2153,60 +2047,6 @@
       <main class="workspace insp-open panel-open" id="workspace">
         <!-- 中：舞台 -->
         <section class="stage">
-          <div class="stage-head">
-            <div class="stage-title">
-              <div class="img-index" id="stageIndex">—</div>
-              <div class="stage-title-main">
-                <h2 id="stageName">加载中…</h2>
-                <div class="chips" id="stageMeta">
-                  <span class="chip" id="chipFile">未加载</span>
-                  <span class="chip accent" id="chipTool">选择</span>
-                  <span class="chip" id="chipPsize">点 0.06</span>
-                </div>
-              </div>
-            </div>
-            <div class="stage-head-right">
-              <div class="timer" id="stageTimer" title="本帧累计标注耗时">
-                <span id="timerText">00:00</span>
-              </div>
-              <button
-                type="button"
-                class="btn small ghost"
-                id="btnFlag"
-                title="标记存疑（写入统计，不影响 JSON）"
-              >
-                存疑
-              </button>
-              <span class="chip" id="chipEntry" style="font-family: var(--mono)"
-                >local</span
-              >
-              <button
-                type="button"
-                class="btn small ghost"
-                id="btnBack"
-                title="返回"
-              >
-                ←
-              </button>
-              <button
-                type="button"
-                class="btn small ghost"
-                id="btnUndo"
-                title="撤销"
-              >
-                ↺
-              </button>
-              <button
-                type="button"
-                class="btn small ghost"
-                id="btnRedo"
-                title="重做"
-              >
-                ↻
-              </button>
-            </div>
-          </div>
-
           <div class="toolbar">
             <div class="tool-group">
               <button
@@ -2438,19 +2278,6 @@
             </div>
             </div><!-- /bottom-area -->
           </div><!-- /canvas-wrap -->
-
-          <div class="stage-foot">
-            <div class="foot-left" id="footHint">就绪 · 打开内置 8 帧点云</div>
-            <div class="foot-right">
-              <span class="foot-metric"
-                ><i>标注</i><b id="footCount">0</b></span
-              >
-              <span class="foot-metric"
-                ><i>轨迹</i><b id="footTracks">0</b></span
-              >
-              <span class="foot-metric"><i>关键帧</i><b id="footKf">0</b></span>
-            </div>
-          </div>
         </section>
 
         <!-- 右：检视栏（模板 inspector，可收起） -->

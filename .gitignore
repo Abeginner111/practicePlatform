@@ -1,5 +1,6 @@
 # 截图与自检产物，不入库
 _shots/
+_backup/
 
 # 系统与编辑器垃圾
 Thumbs.db
