@@ -3896,12 +3896,20 @@
     transformControls.detach();
     const ann = getAnn(selectedAnnotationId, fi);
     if (ann && ann.frame_index === fi && ann.group) {
-      transformControls.attach(ann.group);
-      centerSubViewsOnAnnotation(ann.id, { keepZoom: false });
-      // 重新点亮选中框的朝向箭头（上面已把所有箭头按帧关闭）
-      if (ann.orientFrame) {
-        ann.orientFrame.visible = true;
-        setOrientColor(ann.orientFrame, 0x00ffff);
+      // 同一 ID 的框在目标帧存在：选中态跨帧延续。
+      // 这里必须把「选中帧号」一并更新到当前帧，否则三视图/浮层仍按旧帧号
+      // 解析这条记录（subViewShownAnn 要求 ann.frame_index === currentFrameIndex），
+      // 表现为「主视图的框是选中态，三视图却不加载这条框」。
+      if (selectedAnnotationFrame !== fi) {
+        selectAnnotation(ann.id);
+      } else {
+        transformControls.attach(ann.group);
+        centerSubViewsOnAnnotation(ann.id, { keepZoom: false });
+        // 重新点亮选中框的朝向箭头（上面已把所有箭头按帧关闭）
+        if (ann.orientFrame) {
+          ann.orientFrame.visible = true;
+          setOrientColor(ann.orientFrame, 0x00ffff);
+        }
       }
     } else {
       // 当前帧无选中框：恢复默认裁剪，避免沿用上一帧的局部切片

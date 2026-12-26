@@ -2171,6 +2171,12 @@ window.TASK_DATA = (function () {
   var ctx = null;
   var drag = null;
   var polyDraft = null;   // { classId, points: [[x,y],...], cursor: [x,y], nearFirst: bool }
+  /**
+   * 刚闭合完成的多边形快照：{ imageId, uid, classId, points, undoLen }。
+   * 闭合后的第一次撤销应该「退回未闭合的草稿」（顶点仍在，可继续调整），
+   * 而不是把刚画好的目标整条删掉。
+   */
+  var closedDraftUndo = null;
   var history = {};
   var imgEls = {};
   var modalActions = {};
@@ -2459,6 +2465,8 @@ window.TASK_DATA = (function () {
     return JSON.stringify({ objects: s.objects, skipped: s.skipped });
   }
   function beginGesture() {
+    // 任何新操作都会让「撤销闭合回草稿」失效，避免撤到更早的记录时误触发
+    closedDraftUndo = null;
     var s = curState();
     var h = histFor(state.currentId);
     h.undo.push(snapshotOf(s));
@@ -2490,6 +2498,38 @@ window.TASK_DATA = (function () {
     scheduleSave();
     renderAll();
   }
+  /**
+   * 把刚闭合的多边形退回「未闭合草稿」：
+   * 撤销的是「闭合」这一步，目标被移除但顶点全部保留，可继续调整再闭合。
+   */
+  function reopenClosedDraft() {
+    var cd = closedDraftUndo;
+    if (!cd) return false;
+    var h = histFor(state.currentId);
+    if (!h.undo.length) return false;
+    var exists = curState().objects.some(function (o) { return o.uid === cd.uid; });
+    if (!exists) { closedDraftUndo = null; return false; }
+    closedDraftUndo = null;
+    h.redo.push(snapshotOf(curState()));
+    applySnapshot(h.undo.pop());
+    selectObject(null);
+    var last = cd.points[cd.points.length - 1] || [0, 0];
+    polyDraft = {
+      classId: cd.classId,
+      points: cd.points.map(function (p) { return [p[0], p[1]]; }),
+      cursor: [last[0], last[1]],
+      nearFirst: false,
+      snapKind: null,
+      fromReopen: true
+    };
+    if (ui.tool !== 'polygon') setTool('polygon');
+    renderCanvas();
+    updatePolyHud();
+    updateHistoryButtons();
+    showToast('已回到未闭合状态 · 顶点都保留着，调整后空格 / 双击重新闭合', 'info');
+    return true;
+  }
+
   function undo() {
     if (polyDraft) {
       if (polyDraft.points.length > 1) {
@@ -2503,6 +2543,11 @@ window.TASK_DATA = (function () {
     }
     var h = histFor(state.currentId);
     if (!h.undo.length) return;
+    // 刚闭合完成：退回未闭合草稿，而不是把已绘制的目标删掉
+    if (closedDraftUndo && closedDraftUndo.imageId === state.currentId &&
+        closedDraftUndo.undoLen === h.undo.length && reopenClosedDraft()) {
+      return;
+    }
     h.redo.push(snapshotOf(curState()));
     applySnapshot(h.undo.pop());
     hideCanvasTip();
@@ -2510,6 +2555,9 @@ window.TASK_DATA = (function () {
   function redo() {
     var h = histFor(state.currentId);
     if (!h.redo.length) return;
+    // 草稿是「撤销闭合」产物，重做闭合前先收起草稿，避免目标与草稿同时存在
+    if (polyDraft && polyDraft.fromReopen) { polyDraft = null; updatePolyHud(); }
+    closedDraftUndo = null;
     h.undo.push(snapshotOf(curState()));
     applySnapshot(h.redo.pop());
     hideCanvasTip();
@@ -3947,6 +3995,14 @@ window.TASK_DATA = (function () {
     beginGesture();
     var obj = makeObject(classId, 'polygon', polyBBox(pts), pts, blankAttribute(classId));
     curState().objects.push(obj);
+    // 记住这次闭合：撤销时据此退回未闭合草稿（顶点保留）
+    closedDraftUndo = {
+      imageId: state.currentId,
+      uid: obj.uid,
+      classId: classId,
+      points: pts.map(function (p) { return [p[0], p[1]]; }),
+      undoLen: histFor(state.currentId).undo.length
+    };
     ui.selected = obj.uid;
     ui.selectedVertex = null;
     polyDraft = null;

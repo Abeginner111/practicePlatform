@@ -3219,7 +3219,13 @@
     );
   }
 
-  function exitIsolation() {
+  /**
+   * 退出隔离编辑。
+   * @param {{silent?: boolean}} [opts] silent=true 时不弹「已保存分割结果」
+   *        （用于「点云被全部剔除，自动退出并删除记录」这类由调用方自己提示的场景）
+   */
+  function exitIsolation(opts) {
+    const silent = !!(opts && opts.silent);
     // 退出前把增删结果写回记录
     syncSegFromIso();
     // 先清掉隔离状态，再统一重建几何与颜色
@@ -3249,7 +3255,7 @@
     updatePolyOverlay();
     renderSegmentList();
     saveNow(true);
-    toast("已保存分割结果");
+    if (!silent) toast("已保存分割结果");
   }
 
   /**
@@ -3405,8 +3411,16 @@
         const lbl = DEFAULT_LABELS.find((x) => x.name === lName);
         const color = lbl ? lbl.color : (segs[0] && segs[0].color) || "#999";
         const rows = segs
-          .map(
-            (s) =>
+          .map((s) => {
+            // 单帧视图下显示「本帧点数」，与「删除只影响当前帧」的口径一致；
+            // 叠帧下仍显示整条记录的总点数。
+            const localArr = s.framePoints && s.framePoints[currentFrameIndex];
+            const shownN = overlapActive()
+              ? s.pointCount
+              : localArr
+                ? localArr.length
+                : s.pointCount;
+            return (
               '<div class="seg-row' +
               (s.id === activeSegmentId ? " on" : "") +
               (s.id === segBoxSegId ? " box-on" : "") +
@@ -3418,13 +3432,19 @@
               s.color +
               '" title="' +
               lName +
-              (s.frameCount > 1 ? " · " + s.frameCount + " 帧" : "") +
+              (s.frameCount > 1
+                ? " · 共 " +
+                  s.pointCount.toLocaleString() +
+                  " 点 · " +
+                  s.frameCount +
+                  " 帧"
+                : "") +
               '">' +
               '<span class="seg-row-id">#' +
               s.id +
               "</span>" +
               '<span class="seg-row-pts">' +
-              s.pointCount.toLocaleString() +
+              shownN.toLocaleString() +
               " 点</span>" +
               (s.frameCount > 1
                 ? '<span class="seg-row-frames">' + s.frameCount + " 帧</span>"
@@ -3437,8 +3457,9 @@
               '<button type="button" class="seg-row-del" data-del="' +
               s.id +
               '" title="删除">✕</button>' +
-              "</div>",
-          )
+              "</div>"
+            );
+          })
           .join("");
         return (
           '<div class="seg-group' +
@@ -5910,18 +5931,152 @@
     );
   }
 
-  /** 删除一条分割记录 */
-  function deleteSegment(id) {
-    const idx = segmentList.findIndex((s) => s.id === id);
-    if (idx < 0) return;
-    pushUndo("删除分割 #" + id);
-    segmentList.splice(idx, 1);
-    if (segBoxSegId === id) clearSegmentOutline();
+  /**
+   * 删除一条分割记录。
+   * 删除范围按「当前视图可见的帧」界定，避免叠帧标注出的跨帧记录被整条抹掉：
+   *   单帧视图 → 只删当前帧上的点，其他帧的分割保持不变
+   *   叠帧开启 → 删所有可见帧上的点，全部清空后才真正移除该记录
+   */
+  /**
+   * 按「当前视图可见的帧」批量删除分割记录（合并为一次撤销）。
+   *   单帧视图 → 只删当前帧上的点，其他帧的分割保持不变
+   *   叠帧开启 → 删所有可见帧上的点，全部清空后才真正移除该记录
+   * @returns {{dropped:number[], trimmed:Array<{id:number,framesLeft:number,removed:number}>, skipped:number[]}}
+   */
+  function removeSegmentsInScope(ids) {
+    const out = { dropped: [], trimmed: [], skipped: [] };
+    const scope = new Set(
+      overlapActive() ? activeOverlapFrames() : [currentFrameIndex],
+    );
+    scope.add(currentFrameIndex);
+    const jobs = [];
+    (ids || []).forEach((id) => {
+      const seg = segmentList.find((s) => s.id === id);
+      if (!seg) {
+        out.skipped.push(id);
+        return;
+      }
+      const fp = seg.framePoints || {};
+      const targets = Object.keys(fp)
+        .map(Number)
+        .filter((fi) => scope.has(fi) && fp[fi] && fp[fi].length);
+      if (!targets.length) {
+        out.skipped.push(id);
+        return;
+      }
+      jobs.push({ seg: seg, targets: targets });
+    });
+    if (!jobs.length) return out;
+
+    pushUndo(
+      "删除 " +
+        (jobs.length > 1 ? jobs.length + " 条分割" : "分割 #" + jobs[0].seg.id),
+    );
+
+    jobs.forEach((job) => {
+      const seg = job.seg;
+      const fp = seg.framePoints;
+      job.targets.forEach((fi) => {
+        delete fp[fi];
+      });
+      // 重新统计剩余点数 / 帧数
+      let total = 0;
+      const left = [];
+      Object.keys(fp).forEach((k) => {
+        const n = fp[k] ? fp[k].length : 0;
+        if (!n) return;
+        total += n;
+        left.push(Number(k));
+      });
+      if (!total) {
+        const idx = segmentList.indexOf(seg);
+        if (idx >= 0) segmentList.splice(idx, 1);
+        if (segBoxSegId === seg.id) clearSegmentOutline();
+        selectedSegIds.delete(seg.id);
+        out.dropped.push(seg.id);
+      } else {
+        left.sort((a, b) => a - b);
+        seg.pointCount = total;
+        seg.frameCount = left.length;
+        seg.frameIndex = left[0];
+        out.trimmed.push({
+          id: seg.id,
+          framesLeft: left.length,
+          removed: job.targets.length,
+        });
+      }
+    });
+
     repaintAllVisibleFrames();
     renderSegmentList();
     scheduleSave();
     refreshUI();
-    toast("已删除分割 #" + id);
+    return out;
+  }
+
+  /**
+   * 删除一条分割记录（列表行 ✕）。
+   * 删除范围按「当前视图可见的帧」界定，避免叠帧标注出的跨帧记录被整条抹掉。
+   */
+  function deleteSegment(id) {
+    const seg = segmentList.find((s) => s.id === id);
+    if (!seg) return;
+    // 正在隔离编辑这条分割时不从列表直接删，避免隔离态与记录不同步
+    if (polyIso && activeSegmentId === id) {
+      toast("隔离编辑中，按 Esc 退出后再删除", 2200);
+      return;
+    }
+    const r = removeSegmentsInScope([id]);
+    if (r.dropped.length) {
+      toast("已删除分割 #" + id);
+      return;
+    }
+    const t = r.trimmed.find((x) => x.id === id);
+    if (!t) return;
+    toast(
+      "已从本" +
+        (t.removed > 1 ? " " + t.removed + " 帧" : "帧") +
+        "移除分割 #" +
+        id +
+        "（其余 " +
+        t.framesLeft +
+        " 帧保留）",
+    );
+  }
+
+  /**
+   * Backspace / Delete：删除当前选中的分割。
+   * 选中来源：多选集合 selectedSegIds 优先，否则用单选示廓框 segBoxSegId。
+   */
+  function deleteSelectedSegments() {
+    if (polyIso) {
+      toast("隔离编辑中，按 Esc 退出后再删除", 2200);
+      return;
+    }
+    let ids = Array.from(selectedSegIds);
+    if (!ids.length && segBoxSegId != null) ids = [segBoxSegId];
+    if (!ids.length) {
+      toast("先点选一个分割（Shift / Ctrl 可多选），再按 Backspace 删除", 2600);
+      return;
+    }
+    const r = removeSegmentsInScope(ids);
+    if (!r.dropped.length && !r.trimmed.length) {
+      toast("选中的分割在本帧没有点，未删除", 2000);
+      return;
+    }
+    ids.forEach((id) => selectedSegIds.delete(id));
+    updateMergeInfo();
+    renderSegmentList();
+    const bits = [];
+    if (r.dropped.length)
+      bits.push("删除 " + r.dropped.map((i) => "#" + i).join(" "));
+    if (r.trimmed.length)
+      bits.push(
+        "本帧移除 " +
+          r.trimmed.map((t) => "#" + t.id).join(" ") +
+          "（其他帧保留）",
+      );
+    toast("Backspace · " + bits.join("；"), 2800);
   }
 
   /** 清空当前帧的所有分割记录 */
@@ -6810,6 +6965,71 @@
           ? "多边形内没有可纳入的未分割点"
           : "多边形内没有本分割的点",
         1600,
+      );
+      return;
+    }
+
+    // 隔离范围内的点被剔除到 0：不能停在「空隔离」里（此时已无点可操作，也画不了框）。
+    // 判空必须按「本次隔离范围」而不是整条记录：
+    //   单帧隔离时 polyIso 里仍装着同一条记录在其他帧的点，
+    //   用「整条记录为空」判断会永远不成立，隔离就退不出去。
+    const emptyInScope =
+      !framesToDo.length ||
+      framesToDo.every((fi) => !(sets[fi] && sets[fi].size));
+    if (emptyInScope) {
+      const segId = activeSegmentId;
+      const seg =
+        segId != null ? segmentList.find((s) => s.id === segId) : null;
+      let dropped = false;
+      let keptFrames = 0;
+      if (seg) {
+        if (!seg.framePoints) seg.framePoints = {};
+        // 只写回隔离范围内的帧：空的删掉，剩下的按当前点集写；
+        // 范围外的帧一律不动（单帧删除不影响其他帧）。
+        framesToDo.forEach((fi) => {
+          const s = sets[fi];
+          if (s && s.size) seg.framePoints[fi] = Array.from(s);
+          else delete seg.framePoints[fi];
+        });
+        let total = 0;
+        let fc = 0;
+        Object.keys(seg.framePoints).forEach((k) => {
+          const a = seg.framePoints[k];
+          if (a && a.length) {
+            total += a.length;
+            fc++;
+          }
+        });
+        seg.pointCount = total;
+        seg.frameCount = fc;
+        const ids = Object.keys(seg.framePoints)
+          .map(Number)
+          .sort((a, b) => a - b);
+        seg.frameIndex = ids.length ? ids[0] : currentFrameIndex;
+        if (!total) {
+          const si = segmentList.indexOf(seg);
+          if (si >= 0) segmentList.splice(si, 1);
+          if (segBoxSegId === seg.id) clearSegmentOutline();
+          selectedSegIds.delete(seg.id);
+          dropped = true;
+        } else {
+          keptFrames = fc;
+        }
+      }
+      // 记录已按范围写好：清掉 polyIso 再走 exitIsolation，
+      // 避免它用旧的隔离点集把刚才的删除结果覆盖回去。
+      polyIso = null;
+      exitIsolation({ silent: true });
+      refreshUI();
+      renderSegmentList();
+      scheduleSave();
+      toast(
+        !dropped && seg
+          ? "范围内点云已全部剔除 · 已退出隔离（其余 " +
+              keptFrames +
+              " 帧保留）"
+          : "点云已全部剔除 · 已退出隔离并删除分割 #" + segId,
+        2600,
       );
       return;
     }
@@ -8384,6 +8604,12 @@
         );
         updatePointSize();
         toast("点大小 " + pointSize.toFixed(2), 1200);
+      } else if (k === "Backspace" || k === "Delete") {
+        // 拦掉浏览器默认行为（Backspace 后退 / 删除键）
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.target && e.target.isContentEditable) return;
+        deleteSelectedSegments();
       } else if (k === "Escape") {
         cancelFreehand();
         if (polyIso) {
